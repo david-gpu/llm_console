@@ -3154,6 +3154,13 @@
       const field = document.getElementById('field-' + key);
       if (field) field.value = cfg[key] !== undefined ? cfg[key] : '';
     });
+    /* Model fields: a stored "" (or a null from a hand-edited config) means
+     * "track the default", so show an EMPTY box and let the "<default>"
+     * placeholder convey it. A pinned concrete string shows as-is. */
+    ['model', 'visionModel', 'imageModel'].forEach(key => {
+      const field = document.getElementById('field-' + key);
+      if (field) field.value = cfg[key] || '';
+    });
     document.getElementById('cancelSettingsBtn').style.display = CONFIG ? 'inline-block' : 'none';
   }
 
@@ -3184,9 +3191,17 @@
       extraParams:     {}
     };
 
-    if (!newConfig.apiKey || !newConfig.apiHost || !newConfig.apiPath ||
-        !(newConfig.model || DEFAULT_CONFIG.model)) {
-      showSettingsError('Please fill in all required fields.');
+    /* Only these three are genuinely required user input. The model fields
+     * are intentionally optional: a blank one stores "" and resolves to
+     * DEFAULT_CONFIG at runtime (see resolvedModel), so it must never be a
+     * Save blocker. Report the specific missing field so the generic error
+     * can no longer be mistaken for a blank-model rejection. */
+    const missing = [];
+    if (!newConfig.apiKey)  missing.push('API Key');
+    if (!newConfig.apiHost) missing.push('API Host');
+    if (!newConfig.apiPath) missing.push('API Path');
+    if (missing.length) {
+      showSettingsError('Please fill in: ' + missing.join(', ') + '.');
       return;
     }
 
