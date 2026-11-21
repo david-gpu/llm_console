@@ -2090,15 +2090,18 @@
           </div>
           <!-- TTS: model is deliberately hardcoded (there are very few TTS
                models worth offering); the field label names it so the user
-               always knows what is speaking. The voice dropdown is limited
-               to the preset voices that are native speakers of English or
-               Japanese, per the app's design decision. -->
+               always knows what is speaking. The voice dropdown offers a
+               curated set of Qwen3-TTS preset voices (native speakers of
+               English, Japanese, Chinese or Korean), listed alphabetically by
+               display name, per the app's design decision. -->
           <div class="field">
             <label for="field-ttsVoice">TTS Voice (model: Qwen/Qwen3-TTS)</label>
             <select id="field-ttsVoice" class="term-font">
               <option value="Aiden">Aiden: American man</option>
               <option value="Ono_Anna">Anna: Japanese woman</option>
               <option value="Ryan">Ryan: British man</option>
+              <option value="Serena">Serena: Chinese woman</option>
+              <option value="Sohee">Sohee: Korean woman</option>
             </select>
           </div>
           <div class="field">
