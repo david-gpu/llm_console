@@ -1541,6 +1541,50 @@
     animation: tts-busy-blink 0.8s infinite;
   }
 
+  /* VIEW-REASONING (CoT) BUTTON. Third control in the assistant action row,
+   * after retry and read-aloud. Toggles the preserved reasoning panel. The
+   * .active state (panel open) inverts the button like the speak button's
+   * playing state, so the toggle reads as a held-down key. */
+  .cot-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 8px 0 0 6px;
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid var(--system-fg);
+    color: var(--system-fg);
+    border-radius: 2px;
+    font-size: 0.8em;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+
+  .cot-btn:hover,
+  .cot-btn.active {
+    background: var(--system-fg);
+    color: var(--on-system);
+  }
+
+  /* PRESERVED REASONING PANEL. Same dim prose tone as the live tail
+   * (.thinking-scroll), but unlike the tail it grows naturally (it is a
+   * reviewed artifact, not a viewport-pinned stream) with a viewport-relative
+   * cap and its own scroll for very long chains. */
+  .cot-panel {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    color: var(--system-meta);
+    font-size: 0.85em;
+    line-height: 1.45;
+    text-align: left;
+    margin: 8px 0;
+    padding: 8px 10px;
+    border-left: 1px solid var(--system-dim);
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+
   /* Binary on/off blink for the busy state, matching the cursor blink
    * philosophy (no fading transitions on a CRT). */
   @keyframes tts-busy-blink {
@@ -1946,6 +1990,7 @@
     <symbol id="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></symbol>
     <symbol id="icon-speech" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></symbol>
+    <symbol id="icon-cot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2z"></path><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2z"></path></symbol>
   </svg>
 
   <!-- CRT OVERLAY -->
@@ -4708,9 +4753,10 @@
    * played). Throws a plain Error on HTTP failure and an AbortError on
    * abort -- the caller owns both teardown paths. thinkText is LOCAL
    * deliberately: each tool-loop round is a fresh invocation, so each
-   * round's reasoning phase starts clean and REPLACES the previous
-   * round's text in the visible tail. */
-  async function streamChatCompletion(apiMessages, activeModel, toolBudget, contentEl, signal, live) {
+   * round's reasoning phase starts clean in the visible tail; the round's
+   * text is flushed into the caller-owned `reasoning` accumulator on exit,
+   * which accumulates EVERY round for later inspection. */
+  async function streamChatCompletion(apiMessages, activeModel, toolBudget, contentEl, signal, live, reasoning) {
     const tools = toolsForBudget(toolBudget);
     const payload = Object.assign(
       { model: activeModel, messages: apiMessages, stream: true },
@@ -4756,9 +4802,10 @@
             if (thinkChunk) {
               const msgEl = contentEl.parentElement;
               let thinkEl = msgEl.querySelector('.thinking-scroll');
-              /* A prior round's first final-answer token REMOVED the tail
-               * (see below). If this round streams reasoning again, re-mount
-               * a fresh one under the response div. */
+              /* The tail is HIDDEN, not removed, once the answer starts, so
+               * one already exists on every round after the first. Reuse it
+               * as this round's live tail (clear + re-show) rather than
+               * mounting a second node. Only mount when none exists at all. */
               if (!thinkEl) {
                 thinkEl = document.createElement('div');
                 thinkEl.className = 'thinking-scroll';
@@ -4778,15 +4825,13 @@
             }
             if (delta.content) {
               if (!live.text) {
-                /* First final-answer token: retire the thinking tail
-                 * COMPLETELY (removal, not display:none) so no residual
-                 * reasoning is left composited under the answer while the
-                 * reply streams. The placeholder "Thinking..." line is
-                 * replaced by the answer in this same frame. (A later
-                 * tool-loop round re-mounts a fresh tail if reasoning
-                 * streams again -- see the display toggle below.) */
-                const thinkEl = contentEl.parentElement.querySelector('.thinking-scroll');
-                if (thinkEl) thinkEl.remove();
+                /* First final-answer token: HIDE the thinking tail so the
+                 * reasoning survives for later inspection but is not
+                 * composited under the answer while the reply streams. The
+                 * placeholder "Thinking..." line is replaced by the answer
+                 * in this same frame. A later tool-loop round re-shows this
+                 * same node as its fresh live tail (above). */
+                dismissThinking(contentEl);
                 contentEl.classList.remove('placeholder');
                 /* Re-anchor AFTER the answer's first render so the reply
                  * starts flush at the top with the thinking tail gone,
@@ -4810,6 +4855,10 @@
       }
     } finally {
       signal.removeEventListener('abort', abortStream);
+      /* Persist THIS round's reasoning into the turn-scoped accumulator
+       * before any exit (normal, abort, error), so an aborted or failed
+       * turn still preserves whatever reasoning streamed. */
+      if (thinkText && reasoning) reasoning.rounds.push(thinkText);
     }
 
     /* A cancelled stream ends "cleanly"; re-raise as an AbortError so the
@@ -4871,7 +4920,7 @@
    * retry & read-aloud buttons, record the assistant entry (tagged with
    * the turn id so edit/retry rolls it back with the rest of the turn),
    * and re-arm the input controls. */
-  function completeAssistantTurn(contentEl, fullText, displayPrompt, fullPayload, turnId) {
+  function completeAssistantTurn(contentEl, fullText, displayPrompt, fullPayload, turnId, reasoning) {
     /* The turn is over: retire the spacer so the scroll range ends at the
      * conversation's real bottom. The browser clamps scrollTop to the new
      * (smaller) maximum, which lands the viewport on the end of the
@@ -4881,6 +4930,8 @@
     renderMarkdown(contentEl, fullText);
     addRetryButton(contentEl, () => retryTurn(contentEl.parentElement, false, displayPrompt, fullPayload));
     addSpeakButton(contentEl, fullText);
+    /* Preserve the (hidden) reasoning and mount its toggle, if any streamed. */
+    if (reasoning) storeReasoning(contentEl, reasoning.rounds);
     pushHistoryEntry({ role: 'assistant', content: fullText, turnId });
     resetInput();
   }
@@ -4921,13 +4972,17 @@
      * the partial text. */
     const live = { text: '' };
 
+    /* Turn-scoped reasoning accumulator: every round's reasoning text, in
+     * order, for the preserved (hidden) chain of thought. Never replayed. */
+    const reasoning = { rounds: [] };
+
     try {
       for (;;) {
-        const toolCalls = await streamChatCompletion(apiMessages, activeModel, toolBudget, contentEl, signal, live);
+        const toolCalls = await streamChatCompletion(apiMessages, activeModel, toolBudget, contentEl, signal, live, reasoning);
 
         /* No tool calls: the model produced its final answer. Turn over. */
         if (toolCalls.length === 0) {
-          completeAssistantTurn(contentEl, live.text, displayPrompt, fullPayload, turnId);
+          completeAssistantTurn(contentEl, live.text, displayPrompt, fullPayload, turnId, reasoning);
           return;
         }
 
@@ -4941,7 +4996,7 @@
         if (toolBudget <= 0) {
           completeAssistantTurn(contentEl,
             live.text + '\n\n-- TOOL BUDGET EXHAUSTED; PENDING TOOL CALLS DISCARDED --',
-            displayPrompt, fullPayload, turnId);
+            displayPrompt, fullPayload, turnId, reasoning);
           return;
         }
 
@@ -4968,6 +5023,8 @@
         finalizeStoppedResponse(contentEl, live.text);
         addRetryButton(contentEl, () => retryTurn(contentEl.parentElement, false, displayPrompt, fullPayload));
         addSpeakButton(contentEl, live.text);
+        /* Preserve any reasoning that streamed before the stop. */
+        storeReasoning(contentEl, reasoning.rounds);
         /* Only partial content makes it into history; an empty abort
          * leaves the turn unrecorded (the retry button recreates it).
          * Either way the entry carries the turn's id, so rollback
@@ -4979,6 +5036,8 @@
       }
       setError(contentEl, err.message || 'Request failed');
       addRetryButton(contentEl, () => retryTurn(contentEl.parentElement, false, displayPrompt, fullPayload));
+      /* Preserve any reasoning that streamed before the failure. */
+      storeReasoning(contentEl, reasoning.rounds);
       /* Failed turns end too: retire the spacer so the error message is
        * the scroll floor. (Abort turns are covered by
        * finalizeStoppedResponse.) */
@@ -5021,13 +5080,82 @@
     }
   }
 
-  /* Retires the reasoning tail. Both this and the first-final-answer-token
-   * transition inside the SSE loop use removal (not display:none), so a
-   * finished turn leaves no residual reasoning node behind; a later
-   * tool-loop round re-mounts a fresh tail if reasoning streams again. */
+  /* Retires the reasoning tail from the live view by HIDING it (not
+   * removing) so it survives for the user to inspect later. The accumulated
+   * reasoning itself is preserved on the message node via storeReasoning and
+   * surfaced through the view-reasoning toggle. A later tool-loop round
+   * reuses and clears this same node as its live tail. */
   function dismissThinking(contentEl) {
-    contentEl?.parentElement?.querySelector('.thinking-scroll')?.remove();
+    const thinkEl = contentEl?.parentElement?.querySelector('.thinking-scroll');
+    if (thinkEl) thinkEl.style.display = 'none';
   }
+
+  /* ==========================================================================
+   * PRESERVED REASONING (CHAIN OF THOUGHT)
+   * ==========================================================================
+   * Reasoning is hidden rather than deleted when the final answer starts, and
+   * kept in memory on the assistant message node (never in conversationHistory
+   * or localStorage -- replay and the prompt-cache prefix stay untouched). The
+   * multi-round tool loop produces one reasoning pass per round; all rounds
+   * accumulate here and are rejoined with round separators for display. */
+
+  /* Joins the per-round reasoning strings into one viewable blob. A single
+   * round is shown verbatim; multiple rounds get a "-- ROUND n --" header so
+   * the reader can tell the passes apart. Empty rounds are dropped. */
+  function joinReasoningRounds(rounds) {
+    const kept = rounds.filter(t => t && t.trim());
+    if (kept.length <= 1) return kept[0] || '';
+    return kept.map((t, i) => `-- ROUND ${i + 1} --\n${t}`).join('\n\n');
+  }
+
+  /* Persists the joined reasoning on the message node (non-enumerable, so it
+   * never leaks into DOM serialization) and mounts the toggle. No reasoning
+   * means no toggle -- non-reasoning turns look exactly as before. */
+  function storeReasoning(contentEl, rounds) {
+    const msgEl = contentEl?.parentElement;
+    if (!msgEl) return;
+    const text = joinReasoningRounds(rounds);
+    if (!text) return;
+    Object.defineProperty(msgEl, '__cot', { value: text, configurable: true, writable: true, enumerable: false });
+    addCotButton(contentEl);
+  }
+
+  /* Toggles the preserved-reasoning panel. The panel body is built lazily on
+   * first reveal (textContent, never innerHTML) and cached on the node. */
+  function toggleCot(contentEl) {
+    const msgEl = contentEl.parentElement;
+    if (!msgEl || msgEl.__cot === undefined) return;
+    let panel = msgEl.querySelector('.cot-panel');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.className = 'cot-panel term-font';
+      panel.textContent = msgEl.__cot;
+      contentEl.before(panel);
+    }
+    const btn = msgEl.querySelector('.cot-btn');
+    const open = panel.style.display !== 'block';
+    panel.style.display = open ? 'block' : 'none';
+    if (btn) {
+      btn.classList.toggle('active', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.title = open ? 'Hide reasoning' : 'View reasoning';
+    }
+  }
+
+  /* Adds the view-reasoning toggle next to the retry and read-aloud buttons. */
+  function addCotButton(contentEl) {
+    if (!contentEl?.parentElement) return;
+    contentEl.parentElement.querySelector('.cot-btn')?.remove();
+    const btn = document.createElement('button');
+    btn.className = 'cot-btn term-font';
+    btn.title = 'View reasoning';
+    btn.setAttribute('aria-label', 'View reasoning');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = useIcon('cot', 14, 14);
+    btn.onclick = (e) => { e.stopPropagation(); toggleCot(contentEl); };
+    contentEl.parentElement.appendChild(btn);
+  }
+
 
   /* IMAGE GENERATION EXECUTION */
   async function sendImagePrompt() {
