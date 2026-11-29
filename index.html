@@ -48,14 +48,17 @@
      here as well, or fetch() will be silently blocked by the browser.
      The McModern interface loads the Orbitron webfont from Google Fonts, hence
      fonts.googleapis.com in style-src (the @font-face stylesheet) and
-     fonts.gstatic.com in font-src (the actual .woff2 files). -->
+     fonts.gstatic.com in font-src (the actual .woff2 files).
+     media-src allows blob: (Web Audio buffers) and data: (the tiny silent
+     WAV looped by the TTS keep-alive element -- see the READ-ALOUD subsystem;
+     a looping <audio> element is what lets playback survive a locked screen). -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self';
                script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;
                style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
                font-src https://fonts.gstatic.com;
                img-src data: blob: https:;
-               media-src blob:;
+               media-src blob: data:;
                connect-src https://api.deepinfra.com https://api.tavily.com https://sponsor.ajay.app;">
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"
         integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi"
@@ -1499,12 +1502,12 @@
 
   /* READ-ALOUD (TTS) BUTTON. Sits inline next to the retry button (added
    * after it, hence the small left margin) in the assistant's green
-   * system-output space. While audio is playing it turns into a red stop
-   * control (matching the send button's stop state): red = "active
-   * process you may halt". Tapping it does NOT discard the audio data --
-   * it merely pauses, and the cached blob survives so a later tap resumes
-   * from the paused position without re-paying for synthesis. While the
-   * LLM text-prep call and TTS synthesis are in flight, the button blinks
+   * system-output space. While audio is playing (or paused) it becomes a
+   * two-key control group -- rewind 10 s + pause/play -- in the neutral
+   * system colour (see .tts-pair below). Tapping pause does NOT discard the
+   * audio data: the speak session (and its cached PCM) survives, so play
+   * resumes from the paused position without re-paying for synthesis. While
+   * the LLM text-prep call and TTS synthesis are in flight, the button blinks
    * in place (busy state) and ignores taps. */
   .speak-btn {
     display: inline-flex;
@@ -1527,18 +1530,41 @@
     color: var(--on-system);
   }
 
-  .speak-btn.playing {
-    color: var(--alert-fg);
-    border-color: var(--alert-fg);
-  }
-
-  .speak-btn.playing:hover {
-    background: var(--alert-fg);
-    color: var(--on-alert);
-  }
-
   .speak-btn.busy {
     animation: tts-busy-blink 0.8s infinite;
+  }
+
+  /* PLAYING / PAUSED: the single speak button becomes a compact pair of
+   * controls (rewind + pause/play). The outer .speak-btn keeps its frame; the
+   * two inner controls sit edge to edge inside it, separated by a hairline so
+   * they read as one instrument with two keys. Both keys use the neutral
+   * system colour (no mixed accent) and invert together on hover. */
+  .speak-btn.tts-pair {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .speak-btn.tts-pair .tts-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 4px 9px;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .speak-btn.tts-pair .tts-key + .tts-key {
+    border-left: 1px solid currentColor;
+  }
+
+  .speak-btn.tts-pair .tts-key:hover {
+    background: var(--system-fg);
+    color: var(--on-system);
   }
 
   /* VIEW-REASONING (CoT) BUTTON. Third control in the assistant action row,
@@ -1978,6 +2004,9 @@
     <symbol id="icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></symbol>
     <symbol id="icon-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></symbol>
     <symbol id="icon-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"></rect></symbol>
+    <symbol id="icon-rewind" viewBox="0 0 24 24" fill="currentColor"><polygon points="11 5 2 12 11 19"></polygon><polygon points="22 5 13 12 22 19"></polygon></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"></rect><rect x="14" y="5" width="4" height="14"></rect></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"></polygon></symbol>
     <symbol id="icon-attach" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></symbol>
     <symbol id="icon-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></symbol>
     <symbol id="icon-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></symbol>
@@ -2182,6 +2211,14 @@
   </div>
 
   <input type="file" id="fileInput" multiple style="display:none;" />
+
+  <!-- TTS KEEP-ALIVE. A looping, inaudible <audio> element that is started in
+       the same tap gesture as read-aloud playback. Web Audio alone is usually
+       suspended by the OS when a mobile screen locks (or the page is
+       backgrounded); keeping an active <audio> media session alive is the
+       standard workaround that lets the spoken audio keep going with the
+       screen off. Its src is the tiny silent WAV in the TTS subsystem. -->
+  <audio id="ttsKeepAlive" loop playsinline preload="auto" style="display:none;"></audio>
 
   <!-- LIGHTBOX CONTAINER FOR FULLSCREEN IMAGE ZOOM -->
   <div id="lightbox" class="lightbox-overlay" style="display:none;">
@@ -3254,8 +3291,18 @@
     }
 
     clearSettingsError();
+    const prevConfig = CONFIG;
     CONFIG = newConfig;
     saveConfig(CONFIG);
+    /* A voice / instruct change invalidates every cached audio track: the PCM
+     * was synthesised with the OLD parameters, so the next read-aloud tap must
+     * re-synthesise rather than replay the wrong voice. WeakMap has no clear()
+     * and cannot be iterated, so we swap in a fresh one; any active playback
+     * (unlikely while settings are open, but possible) is stopped first. */
+    if (newConfig.ttsVoice !== prevConfig?.ttsVoice || newConfig.ttsInstruct !== prevConfig?.ttsInstruct) {
+      ttsCancel();
+      ttsAudioCache = new WeakMap();
+    }
     applyInterface(CONFIG.interfaceStyle);
     settingsScreen.style.display = 'none';
     updateStatusBar();
@@ -3864,19 +3911,57 @@
    * silences) is concatenated and cached per-message (WeakMap keyed by the
    * response container, so it dies with the node on edit/retry). A re-tap
    * replays it through the same scheduler with zero API traffic. Only
-   * complete sessions are cached.
+   * complete sessions are cached. Each entry is tagged with the voice and
+   * instruct it was synthesised under; saving a different voice/instruct in
+   * settings discards the whole cache, so a re-tap re-synthesises.
    *
-   * STATE MACHINE (the single source of truth for the speak button):
+   * STATE MACHINE (the single source of truth for the speak controls):
    *   idle --preparing--> preparing --first audio--> playing --drain--> idle
-   *   preparing --tap--> idle (cancel)      playing --tap--> paused
-   *   paused --tap--> playing               any --switch target--> idle
+   *   preparing --tap--> idle (cancel)      playing --pause--> paused
+   *   paused --play--> playing              any --switch target--> idle
+   *   playing/paused --rewind--> same state, playhead moved back <=10 s
    *   preparing/playing --real error--> (drain) --> idle + error text
+   *
+   * CONTROLS: idle shows one speak icon (busy = blinking, tap cancels).
+   * Playing/paused show a two-key group: rewind 10 s + pause (which turns into
+   * play). Rewind seeks WITHIN ALREADY-BUFFERED PCM (capped at the start) --
+   * it never re-fetches; a live session keeps synthesizing into the tail.
+   *
+   * BACKGROUND AUDIO: playback runs on an AudioContext, which mobile OSes
+   * often suspend once the screen locks. To keep it alive the session holds
+   * an inaudible looping <audio> element (the "keep-alive") opened in the same
+   * tap gesture, and publishes a Media Session (metadata + play/pause/
+   * seekbackward handlers) so the page is treated as an active media session
+   * and the lock screen shows transport controls. This is best-effort: if the
+   * browser freezes the page (Page Lifecycle) nothing can keep audio running.
    * ==========================================================================
    */
   const TTS_MODEL_ID = 'Qwen/Qwen3-TTS';
   const TTS_PCM_RATE = 24000;            /* PCM: 16-bit signed LE, mono */
   const TTS_SYNTH_SEGMENT_CHARS = 1500;  /* /v1/audio/speech input ceiling */
   const TTS_PREP_SEGMENT_CHARS  = 24000; /* bounds each stage-1 call's output */
+  const TTS_REWIND_SECONDS = 10;         /* how far the rewind key seeks back */
+
+  /* ~1 s of silent 8 kHz mono WAV, as a data: URI. Looped by the keep-alive
+   * element (CSP media-src allows data:). Built in place: the standard
+   * 44-byte PCM WAV header followed by zero samples, base64-encoded. */
+  const TTS_SILENT_WAV = (() => {
+    /* A compact 1-second silent WAV at 8 kHz (smaller than at 24 kHz; silence
+     * has no audible content, so the rate is irrelevant). */
+    const rate = 8000, n = rate, dataLen = n * 2;
+    const buf = new ArrayBuffer(44 + dataLen);
+    const dv = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + dataLen, true); w(8, 'WAVE');
+    w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true); dv.setUint32(24, rate, true);
+    dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, 'data'); dv.setUint32(40, dataLen, true);
+    let bin = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return 'data:audio/wav;base64,' + btoa(bin);
+  })();
 
   /* Silence inserted at junctions that begin a new paragraph: the engine
    * synthesizes each segment as an independent request and cannot see the
@@ -3901,8 +3986,13 @@
    * segment's latency is user-perceptible. */
   const TTS_FIRST_SEGMENT_CHARS = 240;
 
-  /* Per-message audio cache: contentEl -> { pcm: ArrayBuffer } */
-  const ttsAudioCache = new WeakMap();
+  /* Per-message audio cache: contentEl -> { pcm, voice, instruct }. The voice
+   * and instruct are the synthesis parameters the PCM was produced under; a
+   * replay whose stored parameters no longer match CONFIG is a miss (the
+   * settings screen also discards the whole cache when either changes, so a
+   * stale entry normally never lingers). Reassigned (not const) for that
+   * discard -- WeakMap has no clear() and cannot be iterated. */
+  let ttsAudioCache = new WeakMap();
 
   /* The single active session. All fields are only mutated by the
    * transition functions below; the `state` field is what tap dispatch
@@ -3913,15 +4003,34 @@
     return contentEl?.parentElement?.querySelector('.speak-btn') || null;
   }
 
+  /* Render the speak control for a state. One node (.speak-btn) is reused
+   * across all modes so speakBtnOf()/tap-switching never has to chase a
+   * replaced element. idle/preparing show the single speak icon (busy blinks,
+   * tap cancels); playing/paused show the rewind + pause/play key pair. The
+   * key handlers stopPropagation so the outer tap (idle toggle) never also
+   * fires. */
   function setSpeakIcon(contentEl, mode) {
     const btn = speakBtnOf(contentEl);
     if (!btn) return;
+    const pair = (mode === 'playing' || mode === 'paused');
     btn.classList.toggle('busy', mode === 'busy');
-    btn.classList.toggle('playing', mode === 'playing');
-    btn.innerHTML = (mode === 'playing') ? useIcon('stop', 14, 14) : useIcon('speech', 14, 14);
-    btn.title = (mode === 'busy') ? 'Preparing — tap to cancel'
-              : (mode === 'playing') ? 'Pause speech'
-              : 'Read aloud';
+    btn.classList.toggle('tts-pair', pair);
+    if (!pair) {
+      btn.innerHTML = useIcon('speech', 14, 14);
+      btn.title = (mode === 'busy') ? 'Preparing — tap to cancel' : 'Read aloud';
+      return;
+    }
+    const paused = (mode === 'paused');
+    btn.title = '';
+    btn.innerHTML =
+      '<button class="tts-key" title="Rewind ' + TTS_REWIND_SECONDS + ' seconds" aria-label="Rewind ' +
+        TTS_REWIND_SECONDS + ' seconds">' + useIcon('rewind', 14, 14) + '</button>' +
+      '<button class="tts-key" title="' + (paused ? 'Resume speech' : 'Pause speech') +
+        '" aria-label="' + (paused ? 'Resume speech' : 'Pause speech') + '">' +
+        useIcon(paused ? 'play' : 'pause', 14, 14) + '</button>';
+    const [rewindKey, toggleKey] = btn.querySelectorAll('.tts-key');
+    rewindKey.onclick = (e) => { e.stopPropagation(); ttsRewind(); };
+    toggleKey.onclick = (e) => { e.stopPropagation(); paused ? ttsResume() : ttsPause(); };
   }
 
   /* Raw PCM (Int16 LE) -> AudioBuffer at the context's rate. */
@@ -3939,20 +4048,76 @@
    * chunk; close() declares that no more chunks will arrive and arms
    * drain detection (onDrain fires when the last source ends, or
    * immediately if none is live); stop() tears everything down without
-   * firing onDrain. */
+   * firing onDrain.
+   *
+   * POSITION MODEL. The scheduler treats everything queued as one continuous
+   * stream whose byte offset is tracked explicitly: `headOffset` is the stream
+   * byte at which the CURRENT timeline began, and `nextTime`/`timelineStart`
+   * give the AudioContext time of that head. So:
+   *   audibleOffset() = headOffset + (ctx.currentTime - timelineStart) * BPS
+   * (BPS = bytes per second), clamped to [headOffset, scheduledEnd). This is
+   * independent of how the audio was chunked -- chunks can be any size and
+   * arrive at any rate (the synth lane runs faster than realtime), and the
+   * audible position is still known exactly.
+   *
+   * seek(streamPcm, byteOffset) restarts playback from a stream offset of the
+   * FULL accumulated PCM (used by rewind): it silences the sources already
+   * scheduled (disarming their onended so no spurious drain fires), then
+   * queues the tail of `streamPcm` from that offset as one buffer and rebases
+   * the timeline there. Any chunks schedule()d afterwards append after the
+   * re-queued tail. */
+  const TTS_BYTES_PER_SEC = TTS_PCM_RATE * 2; /* 16-bit mono */
   function createPcmScheduler(ctx, onDrain) {
     let nextTime = 0, live = 0, closed = false, halted = false;
+    let timelineStart = 0;   /* ctx time at which headOffset begins */
+    let headOffset = 0;      /* stream byte at timelineStart */
+    let scheduledEnd = 0;    /* stream byte just past the last queued audio */
+    const sources = new Set();
+    const queue = (pcm) => {
+      const src = ctx.createBufferSource();
+      src.buffer = pcmToAudioBuffer(ctx, pcm);
+      const at = Math.max(nextTime, ctx.currentTime);
+      src.start(at);
+      nextTime = at + src.buffer.duration;
+      src.connect(ctx.destination);
+      sources.add(src);
+      live++;
+      src.onended = () => {
+        sources.delete(src);
+        live--;
+        if (live === 0 && closed && !halted) onDrain();
+      };
+    };
     return {
       schedule(pcm) {
         if (halted) return;
-        const src = ctx.createBufferSource();
-        src.buffer = pcmToAudioBuffer(ctx, pcm);
-        const at = Math.max(nextTime, ctx.currentTime);
-        src.start(at);
-        nextTime = at + src.buffer.duration;
-        src.connect(ctx.destination);
-        live++;
-        src.onended = () => { live--; if (live === 0 && closed && !halted) onDrain(); };
+        if (live === 0) { timelineStart = Math.max(nextTime, ctx.currentTime); headOffset = scheduledEnd; }
+        queue(pcm);
+        scheduledEnd += pcm.byteLength;
+      },
+      /* Current audible stream position in bytes, clamped to the queued range. */
+      audibleOffset() {
+        if (live === 0) return scheduledEnd;
+        const bps = TTS_BYTES_PER_SEC; /* TTS stream is always 24 kHz 16-bit */
+        const pos = headOffset + Math.max(0, ctx.currentTime - timelineStart) * bps;
+        return Math.min(Math.max(headOffset, pos), scheduledEnd);
+      },
+      seek(streamPcm, byteOffset) {
+        if (halted) return;
+        for (const src of sources) { src.onended = null; try { src.stop(); } catch {} src.disconnect(); }
+        sources.clear();
+        live = 0;
+        /* Even-byte offset keeps every sample aligned (2 bytes per frame). */
+        const off = Math.min(Math.max(0, byteOffset) & ~1, streamPcm.byteLength);
+        headOffset = off;
+        scheduledEnd = off;
+        timelineStart = ctx.currentTime;
+        nextTime = 0;
+        if (off < streamPcm.byteLength) {
+          queue(streamPcm.slice(off));
+          scheduledEnd = off + (streamPcm.byteLength - off);
+          /* queue() advanced nextTime from timelineStart; keep it. */
+        }
       },
       close() { closed = true; if (live === 0 && !halted) onDrain(); },
       stop() { halted = true; try { ctx.close(); } catch {} }
@@ -4244,8 +4409,73 @@
 
   /* --- state machine transitions --- */
 
+  /* KEEP-ALIVE + MEDIA SESSION. See the subsystem header: a looping silent
+   * <audio> (started in the tap gesture) plus a Media Session keep the OS from
+   * suspending audio when the screen locks. All helpers are no-ops when the
+   * corresponding API is absent or throws. */
+  const ttsKeepAlive = document.getElementById('ttsKeepAlive');
+
+  function ttsKeepAliveStart() {
+    if (!ttsKeepAlive) return;
+    try {
+      if (!ttsKeepAlive.src) ttsKeepAlive.src = TTS_SILENT_WAV;
+      ttsKeepAlive.muted = true; /* inaudible regardless of the silent samples */
+      const p = ttsKeepAlive.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
+
+  function ttsKeepAliveStop() {
+    if (!ttsKeepAlive) return;
+    try { ttsKeepAlive.pause(); } catch (e) {}
+  }
+
+  /* Media Session: lock-screen transport controls + playback state. Handlers
+   * route back into the same transitions, so lockscreen and on-screen controls
+   * can never disagree about state. `title` is a short excerpt of the spoken
+   * text so the lock screen shows what is being read. */
+  function ttsMediaSessionSet(rawMarkdown) {
+    if (!('mediaSession' in navigator) || typeof MediaSession === 'undefined') return;
+    try {
+      const excerpt = (rawMarkdown || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: excerpt || 'Read aloud',
+        artist: CONFIG?.ttsVoice || '',
+        album: 'LLM Console'
+      });
+    } catch (e) {}
+  }
+
+  function ttsMediaSessionSync() {
+    if (!('mediaSession' in navigator)) return;
+    const state = (TTS.state === 'playing' || TTS.state === 'preparing') ? 'playing'
+                : (TTS.state === 'paused') ? 'paused' : 'none';
+    try { navigator.mediaSession.playbackState = state; } catch (e) {}
+  }
+
+  function ttsMediaSessionInstall() {
+    if (!('mediaSession' in navigator)) return;
+    const set = (action, handler) => { try { navigator.mediaSession.setActionHandler(action, handler); } catch (e) {} };
+    set('play', () => { if (TTS.state === 'paused') ttsResume(); });
+    set('pause', () => { if (TTS.state === 'playing') ttsPause(); });
+    set('seekbackward', () => { if (TTS.state === 'playing' || TTS.state === 'paused') ttsRewind(); });
+    set('stop', () => ttsCancel());
+  }
+  ttsMediaSessionInstall();
+
+  /* A hidden tab may leave the AudioContext suspended; nudge it back on the
+   * way in. (We never suspend on hide -- see ttsPause, which is the only
+   * intentional suspension.) */
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && TTS.ctx && TTS.state === 'playing') {
+      try { if (TTS.ctx.state !== 'running') TTS.ctx.resume(); } catch (e) {}
+    }
+  });
+
   function ttsReset() {
+    ttsKeepAliveStop();
     TTS = { state: 'idle', contentEl: null, controller: null, ctx: null, scheduler: null, pcm: [], error: null };
+    ttsMediaSessionSync();
   }
 
   /* Cancel: aborts everything and stops playback immediately. Used for a
@@ -4264,35 +4494,55 @@
     if (TTS.state !== 'playing') return;
     TTS.state = 'paused';
     TTS.ctx.suspend();
-    setSpeakIcon(TTS.contentEl, 'idle');
+    ttsKeepAliveStop(); /* silence the session while paused */
+    setSpeakIcon(TTS.contentEl, 'paused');
+    ttsMediaSessionSync();
   }
 
   function ttsResume() {
     if (TTS.state !== 'paused') return;
     TTS.state = 'playing';
     TTS.ctx.resume();
+    ttsKeepAliveStart();
     setSpeakIcon(TTS.contentEl, 'playing');
+    ttsMediaSessionSync();
+  }
+
+  /* Rewind 10 s back from the CURRENT audible position (not "buffered length
+   * - 10 s"): the scheduler reports exactly where the playhead is, so this
+   * works no matter how the audio was chunked, including while the synth lane
+   * has queued well ahead of what is playing. If a session is paused the
+   * position is the paused point. Capped at the start (byte 0). The full
+   * accumulated PCM is re-queued from the target offset; later chunks (if
+   * still synthesizing) append after it. */
+  function ttsRewind() {
+    if (TTS.state !== 'playing' && TTS.state !== 'paused') return;
+    const full = concatPcmBuffers(TTS.pcm);
+    const back = TTS_REWIND_SECONDS * TTS_PCM_RATE * 2;
+    const target = Math.max(0, TTS.scheduler.audibleOffset() - back);
+    TTS.scheduler.seek(full, target);
   }
 
   /* Drain: the last scheduled source has ended (or nothing was ever
-   * scheduled). Full success caches the PCM for free replays; a recorded
-   * error is reported on the message now that audio has run out. */
+   * scheduled). Full success caches the PCM (tagged with the voice/instruct it
+   * was synthesised under) for free replays; a recorded error is reported on
+   * the message now that audio has run out. */
   function ttsDrained(el) {
     if (TTS.contentEl !== el || TTS.state === 'idle') return;
     const error = TTS.error;
     if (!error && TTS.pcm.length > 0) {
-      ttsAudioCache.set(el, { pcm: concatPcmBuffers(TTS.pcm) });
+      ttsAudioCache.set(el, { pcm: concatPcmBuffers(TTS.pcm), voice: CONFIG.ttsVoice, instruct: CONFIG.ttsInstruct });
     }
     ttsReset();
     setSpeakIcon(el, 'idle');
     if (error) setError(el, error + ' (audio stopped at the point of failure)');
   }
 
-  /* Start the full pipeline on an uncached message. The AudioContext is
-   * created synchronously inside the click gesture (before any await), so
-   * autoplay policy never blocks playback. The PCM callback embeds the
-   * junction pause for every body that begins a new paragraph (never
-   * before the very first audio), then schedules the chunk. */
+  /* Start the full pipeline on an uncached message. The AudioContext and the
+   * keep-alive element are created/started synchronously inside the click
+   * gesture (before any await), so autoplay policy never blocks playback. The
+   * PCM callback embeds the junction pause for every body that begins a new
+   * paragraph (never before the very first audio), then schedules the chunk. */
   async function ttsStart(contentEl, rawMarkdown) {
     const controller = new AbortController();
     const ctx = new AudioContext({ sampleRate: TTS_PCM_RATE });
@@ -4300,6 +4550,9 @@
     const scheduler = createPcmScheduler(ctx, () => ttsDrained(contentEl));
     TTS = { state: 'preparing', contentEl, controller, ctx, scheduler, pcm: [], error: null };
     setSpeakIcon(contentEl, 'busy');
+    ttsKeepAliveStart();
+    ttsMediaSessionSet(rawMarkdown);
+    ttsMediaSessionSync();
     try {
       await runTtsPipeline(rawMarkdown, controller, (pcm, isBodyStart, startsPara) => {
         if (isBodyStart && TTS.pcm.length > 0 && startsPara) {
@@ -4312,6 +4565,7 @@
         if (TTS.state === 'preparing') {
           TTS.state = 'playing';
           setSpeakIcon(contentEl, 'playing');
+          ttsMediaSessionSync();
         }
       });
       scheduler.close(); /* arm drain; state is 'playing' until the last source ends */
@@ -4324,8 +4578,8 @@
   }
 
   /* Replay a cached message through the same scheduler: one buffer, zero
-   * API traffic, identical pause/resume semantics. */
-  function ttsReplay(contentEl) {
+   * API traffic, identical pause/rewind/resume semantics. */
+  function ttsReplay(contentEl, rawMarkdown) {
     const cached = ttsAudioCache.get(contentEl);
     if (!cached) return;
     const ctx = new AudioContext({ sampleRate: TTS_PCM_RATE });
@@ -4333,11 +4587,17 @@
     const scheduler = createPcmScheduler(ctx, () => ttsDrained(contentEl));
     TTS = { state: 'playing', contentEl, controller: null, ctx, scheduler, pcm: [cached.pcm], error: null };
     setSpeakIcon(contentEl, 'playing');
+    ttsKeepAliveStart();
+    ttsMediaSessionSet(rawMarkdown);
+    ttsMediaSessionSync();
     scheduler.schedule(cached.pcm);
     scheduler.close();
   }
 
-  /* Speaker-icon tap: pure dispatch on (active message?, state). */
+  /* Speaker-icon tap: pure dispatch on (active message?, state). A cached
+   * buffer replayed with a DIFFERENT voice/instruct than the current config
+   * is treated as a miss (defensive backstop: saving settings already clears
+   * the cache). */
   function toggleSpeak(contentEl, rawMarkdown) {
     if (!CONFIG || !contentEl || !speakBtnOf(contentEl)) return;
     if (TTS.contentEl === contentEl) {
@@ -4347,7 +4607,10 @@
       return;
     }
     ttsCancel(); /* switching targets: whatever was active stops; its cache survives */
-    if (ttsAudioCache.get(contentEl)) return ttsReplay(contentEl);
+    const cached = ttsAudioCache.get(contentEl);
+    if (cached && cached.voice === CONFIG.ttsVoice && cached.instruct === CONFIG.ttsInstruct) {
+      return ttsReplay(contentEl, rawMarkdown);
+    }
     return ttsStart(contentEl, rawMarkdown);
   }
 
